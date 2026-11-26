@@ -265,6 +265,23 @@ pub const KNOWN: &[KnownDevice] = &[
         driver: DriverKind::Lamzu,
         verified: false,
     },
+    // ---------------------------------------------------------------- マウス (Razer)
+    // Naga V2 HyperSpeed 2.4G ドングル — 実機列挙 1532:00B4。
+    // 設定は interface 0 (usage 0001/0002) の 90B feature report、tid=0x1F。
+    // interface 1 にも同じ usage 0001/0002 が見えるので、scan 側で interface 0 に絞る。
+    KnownDevice {
+        vid: 0x1532,
+        pid: 0x00B4,
+        usage_page: Some(0x0001),
+        usage: Some(0x0002),
+        kind: DeviceKind::Mouse,
+        vendor: "Razer",
+        model: "naga-v2-hyperspeed",
+        name: "Razer Naga V2 HyperSpeed",
+        transport: Transport::Wireless24G,
+        driver: DriverKind::Razer,
+        verified: false,
+    },
 ];
 
 /// 列挙結果 (VID/PID/usage) に合う既知デバイス。`0xFFFF` のプレースホルダは一致しない。

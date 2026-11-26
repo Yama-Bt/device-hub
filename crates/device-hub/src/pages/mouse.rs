@@ -547,27 +547,33 @@ impl Shell {
                 .border_color(p.edge)
                 .child(format!("{}", n + 1))
         };
-        let positions = [
-            (70., 70.),
-            (150., 70.),
-            (110., 62.),
-            (34., 150.),
-            (34., 112.),
-        ];
-        let mut figure = div()
-            .relative()
-            .w(px(220.))
-            .h(px(300.))
-            .child(
-                // 胴体
+        // 5 ボタンを超えるマウス (Naga の 12 ボタンなど) は親指パネル型の図にする。
+        let grid = mc.buttons.len() > 5;
+        let positions: Vec<(f32, f32)> = if grid {
+            // 3 列 × 4 行。左上が 1、右へ 2・3、次の行が 4…。
+            (0..12)
+                .map(|i| (70. + (i % 3) as f32 * 40., 62. + (i / 3) as f32 * 50.))
+                .collect()
+        } else {
+            vec![
+                (70., 70.),
+                (150., 70.),
+                (110., 62.),
+                (34., 150.),
+                (34., 112.),
+            ]
+        };
+        let mut figure = div().relative().w(px(220.)).h(px(300.));
+        if grid {
+            figure = figure.child(
+                // 親指パネル
                 div()
                     .absolute()
                     .left(px(40.))
-                    .top(px(20.))
+                    .top(px(30.))
                     .w(px(140.))
-                    .h(px(250.))
-                    .rounded_t(px(70.))
-                    .rounded_b(px(62.))
+                    .h(px(210.))
+                    .rounded(px(26.))
                     .bg(linear_gradient(
                         160.,
                         linear_color_stop(theme::alpha(p.fg, 0.16), 0.),
@@ -575,47 +581,68 @@ impl Shell {
                     ))
                     .border_1()
                     .border_color(p.edge),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(110.))
-                    .top(px(22.))
-                    .w(px(1.))
-                    .h(px(90.))
-                    .bg(p.hair),
-            )
-            .child(
-                // ホイール
-                div()
-                    .absolute()
-                    .left(px(103.))
-                    .top(px(44.))
-                    .w(px(14.))
-                    .h(px(34.))
-                    .rounded(px(7.))
-                    .bg(theme::alpha(p.fg, 0.25)),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(36.))
-                    .top(px(100.))
-                    .w(px(6.))
-                    .h(px(24.))
-                    .rounded(px(3.))
-                    .bg(theme::alpha(p.fg, 0.3)),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(36.))
-                    .top(px(138.))
-                    .w(px(6.))
-                    .h(px(24.))
-                    .rounded(px(3.))
-                    .bg(theme::alpha(p.fg, 0.3)),
             );
+        } else {
+            figure = figure
+                .child(
+                    // 胴体
+                    div()
+                        .absolute()
+                        .left(px(40.))
+                        .top(px(20.))
+                        .w(px(140.))
+                        .h(px(250.))
+                        .rounded_t(px(70.))
+                        .rounded_b(px(62.))
+                        .bg(linear_gradient(
+                            160.,
+                            linear_color_stop(theme::alpha(p.fg, 0.16), 0.),
+                            linear_color_stop(theme::alpha(p.fg, 0.05), 1.),
+                        ))
+                        .border_1()
+                        .border_color(p.edge),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(110.))
+                        .top(px(22.))
+                        .w(px(1.))
+                        .h(px(90.))
+                        .bg(p.hair),
+                )
+                .child(
+                    // ホイール
+                    div()
+                        .absolute()
+                        .left(px(103.))
+                        .top(px(44.))
+                        .w(px(14.))
+                        .h(px(34.))
+                        .rounded(px(7.))
+                        .bg(theme::alpha(p.fg, 0.25)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(36.))
+                        .top(px(100.))
+                        .w(px(6.))
+                        .h(px(24.))
+                        .rounded(px(3.))
+                        .bg(theme::alpha(p.fg, 0.3)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(36.))
+                        .top(px(138.))
+                        .w(px(6.))
+                        .h(px(24.))
+                        .rounded(px(3.))
+                        .bg(theme::alpha(p.fg, 0.3)),
+                );
+        }
         for (i, (x, y)) in positions.iter().enumerate().take(mc.buttons.len()) {
             figure = figure.child(mark(i, *x, *y, hover_slot == Some(i)));
         }
@@ -624,7 +651,8 @@ impl Shell {
         for (i, slot) in mc.buttons.iter().enumerate() {
             let a = ms.buttons.get(i).cloned().unwrap_or(ButtonAction::Disabled);
             let label = action_label(&a, &ms.macros);
-            let changed = !matches!(
+            let changed = !grid
+                && !matches!(
                 (i, &a),
                 (0, ButtonAction::Mouse(MouseFn::Left))
                     | (1, ButtonAction::Mouse(MouseFn::Right))
@@ -749,14 +777,22 @@ impl Shell {
                         .items_center()
                         .gap(px(8.))
                         .child(figure)
-                        .child(ui::faint("上から見た図 · 番号は右の一覧に対応")),
+                        .child(ui::faint(if grid {
+                            "親指側のボタン · 番号は右の一覧に対応"
+                        } else {
+                            "上から見た図 · 番号は右の一覧に対応"
+                        })),
                 ),
             )
             .child(
                 ui::card_titled(
                     "ボタン割り当て",
                     "mouse-pointer-click",
-                    Some(reset.into_any_element()),
+                    if grid {
+                        None
+                    } else {
+                        Some(reset.into_any_element())
+                    },
                 )
                 .flex_1()
                 .child(list),

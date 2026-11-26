@@ -25,6 +25,7 @@ pub mod lamzu;
 #[allow(dead_code)]
 mod mousefit;
 mod mousefit8;
+mod razer;
 /// 生 HID チャネル。診断 example (axraw 等) が直接フレームを投げるために公開。
 #[doc(hidden)]
 pub mod transport;
@@ -53,6 +54,7 @@ fn driver_ready(kind: DriverKind) -> bool {
         DriverKind::Walkplay => true,
         DriverKind::Atk => true,
         DriverKind::Lamzu => true,
+        DriverKind::Razer => true,
         DriverKind::Unsupported => false,
     }
 }
@@ -95,6 +97,11 @@ impl HubBackend for RealHub {
             else {
                 continue;
             };
+            // Razer: 設定を受けるのは interface 0 のマウス用コレクションだけ
+            // (interface 1 にも同じ usage 0001/0002 が見えるため)。
+            if spec.driver == DriverKind::Razer && d.interface_number() != 0 {
+                continue;
+            }
             let serial = d
                 .serial_number()
                 .filter(|s| !s.is_empty())
@@ -287,6 +294,7 @@ impl RealHub {
             DriverKind::Walkplay => Arc::new(walkplay::open(dev, info)?),
             DriverKind::Atk => Arc::new(atk::open(dev, info, events)?),
             DriverKind::Lamzu => Arc::new(lamzu::open(dev, info, events)?),
+            DriverKind::Razer => Arc::new(razer::open(dev, info)?),
             DriverKind::Unsupported => {
                 return Err(HubError::NotImplemented("このデバイスのドライバ"))
             }

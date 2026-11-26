@@ -547,33 +547,40 @@ impl Shell {
                 .border_color(p.edge)
                 .child(format!("{}", n + 1))
         };
-        // 5 ボタンを超えるマウス (Naga の 12 ボタンなど) は親指パネル型の図にする。
-        let grid = mc.buttons.len() > 5;
-        let positions: Vec<(f32, f32)> = if grid {
-            // 3 列 × 4 行。左上が 1、右へ 2・3、次の行が 4…。
-            (0..12)
-                .map(|i| (70. + (i % 3) as f32 * 40., 62. + (i / 3) as f32 * 50.))
-                .collect()
-        } else {
+        // 図の出し分け:
+        //   5 個以下 … 上から見た図だけ (一般的なマウス)
+        //   6 個以上 … 末尾 12 個を親指パネル (3 列 × 4 行) に、残りを上から見た図に。
+        let n_slots = mc.buttons.len();
+        let grid = n_slots > 5;
+        let thumb_n = if grid { n_slots.min(12) } else { 0 };
+        let top_n = n_slots - thumb_n;
+        let top_positions: Vec<(f32, f32)> = if grid {
             vec![
-                (70., 70.),
-                (150., 70.),
+                (68., 92.),
+                (152., 92.),
                 (110., 62.),
-                (34., 150.),
+                (88., 34.),
+                (132., 34.),
                 (34., 112.),
+                (34., 150.),
             ]
+        } else {
+            vec![(70., 70.), (150., 70.), (110., 62.), (34., 150.), (34., 112.)]
         };
-        let mut figure = div().relative().w(px(220.)).h(px(300.));
-        if grid {
-            figure = figure.child(
-                // 親指パネル
+        let mut figure = div()
+            .relative()
+            .w(px(220.))
+            .h(px(300.))
+            .child(
+                // 胴体
                 div()
                     .absolute()
                     .left(px(40.))
-                    .top(px(30.))
+                    .top(px(20.))
                     .w(px(140.))
-                    .h(px(210.))
-                    .rounded(px(26.))
+                    .h(px(250.))
+                    .rounded_t(px(70.))
+                    .rounded_b(px(62.))
                     .bg(linear_gradient(
                         160.,
                         linear_color_stop(theme::alpha(p.fg, 0.16), 0.),
@@ -581,70 +588,87 @@ impl Shell {
                     ))
                     .border_1()
                     .border_color(p.edge),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(110.))
+                    .top(px(22.))
+                    .w(px(1.))
+                    .h(px(90.))
+                    .bg(p.hair),
+            )
+            .child(
+                // ホイール
+                div()
+                    .absolute()
+                    .left(px(103.))
+                    .top(px(44.))
+                    .w(px(14.))
+                    .h(px(34.))
+                    .rounded(px(7.))
+                    .bg(theme::alpha(p.fg, 0.25)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(36.))
+                    .top(px(100.))
+                    .w(px(6.))
+                    .h(px(24.))
+                    .rounded(px(3.))
+                    .bg(theme::alpha(p.fg, 0.3)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(36.))
+                    .top(px(138.))
+                    .w(px(6.))
+                    .h(px(24.))
+                    .rounded(px(3.))
+                    .bg(theme::alpha(p.fg, 0.3)),
             );
-        } else {
-            figure = figure
-                .child(
-                    // 胴体
-                    div()
-                        .absolute()
-                        .left(px(40.))
-                        .top(px(20.))
-                        .w(px(140.))
-                        .h(px(250.))
-                        .rounded_t(px(70.))
-                        .rounded_b(px(62.))
-                        .bg(linear_gradient(
-                            160.,
-                            linear_color_stop(theme::alpha(p.fg, 0.16), 0.),
-                            linear_color_stop(theme::alpha(p.fg, 0.05), 1.),
-                        ))
-                        .border_1()
-                        .border_color(p.edge),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(110.))
-                        .top(px(22.))
-                        .w(px(1.))
-                        .h(px(90.))
-                        .bg(p.hair),
-                )
-                .child(
-                    // ホイール
-                    div()
-                        .absolute()
-                        .left(px(103.))
-                        .top(px(44.))
-                        .w(px(14.))
-                        .h(px(34.))
-                        .rounded(px(7.))
-                        .bg(theme::alpha(p.fg, 0.25)),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(36.))
-                        .top(px(100.))
-                        .w(px(6.))
-                        .h(px(24.))
-                        .rounded(px(3.))
-                        .bg(theme::alpha(p.fg, 0.3)),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(36.))
-                        .top(px(138.))
-                        .w(px(6.))
-                        .h(px(24.))
-                        .rounded(px(3.))
-                        .bg(theme::alpha(p.fg, 0.3)),
-                );
-        }
-        for (i, (x, y)) in positions.iter().enumerate().take(mc.buttons.len()) {
+        for (i, (x, y)) in top_positions.iter().enumerate().take(top_n) {
             figure = figure.child(mark(i, *x, *y, hover_slot == Some(i)));
+        }
+        // 親指パネル (3 列 × 4 行)。左上が 1、右へ 2・3、次の行が 4…。
+        let mut thumb = div().relative().w(px(220.)).h(px(230.)).child(
+            div()
+                .absolute()
+                .left(px(40.))
+                .top(px(10.))
+                .w(px(140.))
+                .h(px(200.))
+                .rounded(px(26.))
+                .bg(linear_gradient(
+                    160.,
+                    linear_color_stop(theme::alpha(p.fg, 0.16), 0.),
+                    linear_color_stop(theme::alpha(p.fg, 0.05), 1.),
+                ))
+                .border_1()
+                .border_color(p.edge),
+        );
+        for j in 0..thumb_n {
+            let slot = top_n + j;
+            let x = 70. + (j % 3) as f32 * 40.;
+            let y = 32. + (j / 3) as f32 * 50.;
+            thumb = thumb.child(mark(slot, x, y, hover_slot == Some(slot)));
+        }
+        let mut figures = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(8.));
+        if !grid || top_n > 0 {
+            figures = figures
+                .child(figure)
+                .child(ui::faint("上から見た図 · 番号は右の一覧に対応"));
+        }
+        if thumb_n > 0 {
+            figures = figures
+                .child(thumb)
+                .child(ui::faint("親指側のボタン · 番号は右の一覧に対応"));
         }
 
         let mut list = ui::body().pt(px(4.));
@@ -776,12 +800,7 @@ impl Shell {
                         .flex_col()
                         .items_center()
                         .gap(px(8.))
-                        .child(figure)
-                        .child(ui::faint(if grid {
-                            "親指側のボタン · 番号は右の一覧に対応"
-                        } else {
-                            "上から見た図 · 番号は右の一覧に対応"
-                        })),
+                        .child(figures),
                 ),
             )
             .child(

@@ -13,6 +13,7 @@
 | SU66 Max | 1CA6:3009 | FFB0 / 01 | Xsyd (`xsyd.rs`) | hub.xsyd.top/keyboard | **v2 実機検証済** (キーマップ・ライティング・per-key 性能・ポーリング・設定・構成・高度キー・マクロ・live_travel・キャリブレーション) |
 | HTS Plus Pro (無線) | ドングル 33E4:3854 | FF02 / 02 | Mousefit → `mousefit8.rs` (report-8/EEPROM) | www.mouse.fit | **v2 実機検証済** (全設定・DPI・ボタン・マクロ・ポーリング 125–8K・磁気ボタン校正/押下深さ・休眠検知/覚醒自動再読) |
 | HTS Plus Pro (有線) | 33E4:5219 | FF02 / 02 | Mousefit → `mousefit8.rs` (report-8/EEPROM) | www.mouse.fit | **v2 実機検証済** (有線でも feature report は使えず report-8) |
+| Razer Naga V2 HyperSpeed (2.4G ドングル) | 1532:00B4 | 0001 / 0002 (interface 0 のみ) | Razer (`razer.rs`、90B feature report・tid 0x1F) | Synapse (使わない) | **一部実機検証済** (DPI・ポーリング・サイドボタン・上面ボタンの ID と物理位置・電池。設定は本体に保存され、電源入れ直し後も保持。RGB 無し。未検証: DPI 複数ステージ・修飾キー付き割り当て・無効化) |
 | HTX Ultra | 33E4:5608, 5617, 5618, 5619 | FF02 / 02 (推定) | Mousefit | www.mouse.fit | 機種表から登録 / 未検証 |
 | ATK F1 Ultimate | 未確定 | 未確定 | 未確定 | (mouse.fit の機種表に無い) | §7 を参照 |
 
@@ -193,6 +194,13 @@ caps は機種表から自動で組み立てる作りにしておく (BACKEND_BR
 - 無線ドングル経由では応答が遅い (commonDelay 20ms 程度を入れる)。マウス休眠中は
   ドングルのみが「データ部全 0」で ACK を返す → `DeviceInfo.asleep`。
 - 書き込み後の読み戻しで値が丸められていることがある (DPI 刻み・mm×1000 の量子化)。
+- **同じ usage が複数の interface に見える機種がある** (Razer Naga: interface 0 と 1 の両方に
+  usage 0001/0002 が出る)。registry は usage しか見ないので、`scan` で interface 番号も絞る
+  (`hid lib.rs` の Razer 分岐)。絞らないと通信の通らない側を開いてしまう。
+- **ボタン割り当てが本体に保存される機種かは、読み戻しだけで判断しない**。書き込んで、電源を
+  入れ直したあとで、実際にボタンを押して確かめる (Razer Naga: 保存される)。
+- ボタン一覧に 6 個以上のスロットを返すと、UI は末尾 12 個を親指パネル、残りを上面図に描く
+  (`pages/mouse.rs`)。5 個以下は従来どおり上面図のみ。「既定に戻す」は 5 ボタンのマウス専用。
 - 同じ設定でも **接続経路で格納形式が違う**ことがある (mouse.fit の ReportRate@0 は
   インデックスではなく新プロトコルと同じコード表)。Web 版の encode を最後まで追ってから決める。
 

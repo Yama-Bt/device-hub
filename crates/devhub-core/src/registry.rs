@@ -269,6 +269,9 @@ pub const KNOWN: &[KnownDevice] = &[
     // Naga V2 HyperSpeed 2.4G ドングル — 実機列挙 1532:00B4。
     // 設定は interface 0 (usage 0001/0002) の 90B feature report、tid=0x1F。
     // interface 1 にも同じ usage 0001/0002 が見えるので、scan 側で interface 0 に絞る。
+    // 実機検証: DPI・ポーリング・サイドボタンの読み書きと電源入れ直し後の保持 (RGB は無い機種)。
+    // 上面ボタン (0x0B/0x0C/0x34/0x35) の物理位置も確認済み。
+    // 未検証: DPI の複数ステージ、修飾キー付き割り当て、無効化、マウスボタン割り当て。
     KnownDevice {
         vid: 0x1532,
         pid: 0x00B4,
@@ -280,7 +283,7 @@ pub const KNOWN: &[KnownDevice] = &[
         name: "Razer Naga V2 HyperSpeed",
         transport: Transport::Wireless24G,
         driver: DriverKind::Razer,
-        verified: false,
+        verified: true,
     },
 ];
 

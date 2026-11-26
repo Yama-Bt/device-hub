@@ -8,6 +8,7 @@
 //! - ファームウェア版 (00/81)、電池 (07/80)、DPI の読み書き (04/85, 04/05)、
 //!   ポーリング (00/85, 00/05)、サイドボタン (02/8C 読み, 02/0C 書き)
 //! - DPI・ポーリング・サイドボタンは電源の入れ直し後も保持される
+//! - 上面ボタン (0x0B/0x0C/0x34/0x35) の物理位置 (目印の文字を割り当てて押して確認)
 //!
 //! 未検証 (verified=false の理由):
 //! - DPI ステージの書き込み (04/06) と複数ステージ
@@ -15,6 +16,7 @@
 //! - 電池残量の正確さ、ファームウェア版が本体かドングルか
 //!
 //! この機種に RGB ライティングは無い。Hypershift 層 (層1) はアプリでは触らない。
+//! ボタンのスロット: 0..7 = 上面 (左・右・ホイール・チルト左右・左側ボタン前/後ろ)、7..19 = 親指パネル 12 個。
 //!
 //! 90B 構造 (report ID 0 を先頭に付けた 91B): [0]=ID [1]=状態 [2]=tid [3..4]=残パケット
 //! [5]=プロトコル [6]=データ長 [7]=class [8]=cmd [9..88]=引数 [89]=XOR(3..89) [90]=予約。
@@ -31,9 +33,32 @@ const ST_OK: u8 = 0x02;
 const ST_TIMEOUT: u8 = 0x04;
 const ST_UNSUPPORTED: u8 = 0x05;
 
-/// サイドボタンの数と、最初のボタン ID (0x40 .. 0x4B)。
+/// 上面のボタン (スロット 0..7)。ID と物理位置は実機で確認済み:
+/// 0x0B = 上面の左上、0x0C = その手前 (手のひら側)、0x34 = ホイール左チルト、0x35 = 右チルト。
+const TOP_BUTTONS: [(u8, &str); 7] = [
+    (0x01, "左クリック"),
+    (0x02, "右クリック"),
+    (0x03, "ホイールクリック"),
+    (0x34, "ホイール左チルト"),
+    (0x35, "ホイール右チルト"),
+    (0x0B, "左側ボタン (前)"),
+    (0x0C, "左側ボタン (後ろ)"),
+];
+/// 親指パネルのサイドボタン (スロット 7..19)。ID は 0x40 .. 0x4B。
 const SIDE_COUNT: usize = 12;
 const SIDE_FIRST_ID: u8 = 0x40;
+const SLOT_COUNT: usize = TOP_BUTTONS.len() + SIDE_COUNT;
+
+/// スロット番号 → ボタン ID。
+fn button_id(slot: usize) -> Option<u8> {
+    if slot < TOP_BUTTONS.len() {
+        Some(TOP_BUTTONS[slot].0)
+    } else if slot < SLOT_COUNT {
+        Some(SIDE_FIRST_ID + (slot - TOP_BUTTONS.len()) as u8)
+    } else {
+        None
+    }
+}
 const MAX_STAGES: usize = 5;
 const DPI_MIN: u32 = 100;
 const DPI_MAX: u32 = 30000;
@@ -256,14 +281,14 @@ impl RazerDriver {
     }
 
     fn read_button(&self, i: usize) -> HubResult<ButtonAction> {
-        let id = SIDE_FIRST_ID + i as u8;
+        let id = button_id(i).ok_or_else(|| HubError::Invalid("ボタン番号".into()))?;
         let args = [1, id, 0, 0, 0, 0, 0, 0, 0, 0];
         let r = self.req(0x02, 0x8C, 0x0A, &args)?;
         Ok(decode(&r[9..19]))
     }
 
     fn write_button(&self, i: usize, action: &ButtonAction) -> HubResult<()> {
-        let id = SIDE_FIRST_ID + i as u8;
+        let id = button_id(i).ok_or_else(|| HubError::Invalid("ボタン番号".into()))?;
         let rec = encode(id, action)?;
         self.req(0x02, 0x0C, 0x0A, &rec).map(|_| ())
     }
@@ -296,17 +321,21 @@ fn build_caps() -> Capabilities {
             xy_split: false,
             stage_colors: false,
             stage_toggle: false,
-            buttons: (1..=SIDE_COUNT)
-                .map(|n| ButtonSlot {
-                    name: format!("サイドボタン {n}"),
+            buttons: TOP_BUTTONS
+                .iter()
+                .map(|(_, n)| ButtonSlot {
+                    name: (*n).to_string(),
                 })
+                .chain((1..=SIDE_COUNT).map(|n| ButtonSlot {
+                    name: format!("サイドボタン {n}"),
+                }))
                 .collect(),
             button_kinds: vec![
                 ButtonActionKind::Key,
                 ButtonActionKind::Mouse,
                 ButtonActionKind::Disabled,
             ],
-            require_left_click: false,
+            require_left_click: true,
             macros: None,
             live_buttons: vec![],
             adaptive_dpi: None,
@@ -352,8 +381,8 @@ impl DeviceDriver for RazerDriver {
             settings.insert("polling".to_string(), SettingValue::Choice(hz));
         }
         let (stages, active) = self.read_stages()?;
-        let mut buttons = Vec::with_capacity(SIDE_COUNT);
-        for i in 0..SIDE_COUNT {
+        let mut buttons = Vec::with_capacity(SLOT_COUNT);
+        for i in 0..SLOT_COUNT {
             buttons.push(self.read_button(i)?);
         }
         Ok(DeviceState {
@@ -392,7 +421,7 @@ impl DeviceDriver for RazerDriver {
                 self.write_stages(&stages, *a)
             }
             Change::Button { slot, action } => {
-                if *slot >= SIDE_COUNT {
+                if *slot >= SLOT_COUNT {
                     return Err(HubError::Invalid("ボタン番号".into()));
                 }
                 self.write_button(*slot, action)

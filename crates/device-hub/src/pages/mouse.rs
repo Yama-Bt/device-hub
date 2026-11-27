@@ -14,6 +14,20 @@ const DEFAULT_COLORS: &[u32] = &[
     0xff3040, 0x2f6bff, 0x22d36b, 0xff3df5, 0xffd21a, 0xffffff, 0x2ee6ff, 0xff8a3d,
 ];
 
+/// ボタン番号の表示。5 個以下は 1, 2, 3…。6 個以上 (Naga など) は、
+/// 先頭の上面ボタンを A, B, C…、末尾 12 個の親指パネルを実機の刻印どおり 1〜12 にする。
+fn slot_label(slot: usize, n_slots: usize) -> String {
+    if n_slots <= 5 {
+        return (slot + 1).to_string();
+    }
+    let top_n = n_slots - n_slots.min(12);
+    if slot < top_n {
+        char::from(b'A' + slot.min(25) as u8).to_string()
+    } else {
+        (slot - top_n + 1).to_string()
+    }
+}
+
 fn mouse_parts(this: &Shell) -> Option<(MouseCaps, MouseState)> {
     let s = this.cur()?;
     Some((
@@ -545,7 +559,7 @@ impl Shell {
                 .text_color(if hot { p.on_accent } else { p.fg })
                 .border_1()
                 .border_color(p.edge)
-                .child(format!("{}", n + 1))
+                .child(slot_label(n, mc.buttons.len()))
         };
         // 図の出し分け:
         //   5 個以下 … 上から見た図だけ (一般的なマウス)
@@ -719,7 +733,7 @@ impl Shell {
                             } else {
                                 p.fg
                             })
-                            .child(format!("{}", i + 1)),
+                            .child(slot_label(i, mc.buttons.len())),
                     )
                     .child(
                         div()

@@ -589,10 +589,8 @@ impl Shell {
                             this.usb_tick();
                             cx.notify();
                         }
-                        // プロセス監視 (~1s): フォアグラウンド遷移でプロファイル適用。
-                        if n.is_multiple_of(30) {
-                            this.proc_tick(cx);
-                        }
+                        // (プロセス監視 = 自動化は使わないので止めている。
+                        //  元: ~1s ごとに this.proc_tick(cx) でプロファイルを自動適用)
                     })
                     .is_ok();
                 if !alive {
@@ -1489,7 +1487,6 @@ impl Shell {
         }
 
         let settings_sel = self.route == Route::Settings;
-        let obs_sel = self.route == Route::Obs;
         let home_sel = self.route == Route::Home;
         div()
             .relative()
@@ -1615,22 +1612,6 @@ impl Shell {
                             .child(list),
                     )
                     .child(div().h(px(1.)).mx(px(8.)).my(px(8.)).bg(p.hair))
-                    .child(self.side_nav(
-                        "obs",
-                        "cast",
-                        "OBS オーバーレイ",
-                        obs_sel,
-                        Route::Obs,
-                        cx,
-                    ))
-                    .child(self.side_nav(
-                        "auto",
-                        "zap",
-                        "自動化",
-                        self.route == Route::Auto,
-                        Route::Auto,
-                        cx,
-                    ))
                     .child(self.side_nav(
                         "settings",
                         "settings",

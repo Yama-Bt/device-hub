@@ -14,18 +14,62 @@ const DEFAULT_COLORS: &[u32] = &[
     0xff3040, 0x2f6bff, 0x22d36b, 0xff3df5, 0xffd21a, 0xffffff, 0x2ee6ff, 0xff8a3d,
 ];
 
-/// ボタン番号の表示。5 個以下は 1, 2, 3…。6 個以上 (Naga など) は、
-/// 先頭の上面ボタンを A, B, C…、末尾 12 個の親指パネルを実機の刻印どおり 1〜12 にする。
-fn slot_label(slot: usize, n_slots: usize) -> String {
-    if n_slots <= 5 {
-        return (slot + 1).to_string();
+/// 親指パネルのボタン名 "サイドボタン N" (N = 1..=12) → 0 始まりの番号。
+fn thumb_index(name: &str) -> Option<usize> {
+    name.strip_prefix("サイドボタン ")
+        .and_then(|t| t.trim().parse::<usize>().ok())
+        .filter(|k| (1..=12).contains(k))
+        .map(|k| k - 1)
+}
+
+/// 上から見た図での丸印の位置 (220 × 300 の中)。ボタンの名前で決める。
+/// 載っていない名前は図に出さない (右の一覧には出る)。
+fn top_pos(name: &str) -> Option<(f32, f32)> {
+    Some(match name {
+        "左クリック" => (68., 92.),
+        "右クリック" => (152., 92.),
+        "ホイールクリック" => (110., 62.),
+        "ホイール左チルト" => (88., 34.),
+        "ホイール右チルト" => (132., 34.),
+        // Naga: 上面の左上 2 つ
+        "左側ボタン (前)" => (34., 112.),
+        "左側ボタン (後ろ)" => (34., 150.),
+        // Basilisk Ultimate: ホイール手前の 2 つ、左側面の 3 つ
+        "ホイール手前 前側" => (110., 104.),
+        "ホイール手前 後ろ側" => (110., 134.),
+        "DPI クラッチ (サイド前方)" => (34., 82.),
+        "サイドボタン 前" => (34., 120.),
+        "サイドボタン 後ろ" => (34., 158.),
+        _ => return None,
+    })
+}
+
+/// ボタン番号の表示。5 個以下は 1, 2, 3…。6 個以上で親指パネルがあるマウス (Naga) は、
+/// 親指パネル以外を A, B, C…、親指パネルを実機の刻印どおり 1〜12 にする。
+/// 親指パネルが無いマウス (Basilisk など) は 1, 2, 3…。
+fn slot_labels(names: &[String]) -> Vec<String> {
+    if names.len() <= 5 {
+        return (1..=names.len()).map(|i| i.to_string()).collect();
     }
-    let top_n = n_slots - n_slots.min(12);
-    if slot < top_n {
-        char::from(b'A' + slot.min(25) as u8).to_string()
-    } else {
-        (slot - top_n + 1).to_string()
-    }
+    let has_thumb = names.iter().any(|n| thumb_index(n).is_some());
+    let mut letter = 0u8;
+    let mut number = 1usize;
+    names
+        .iter()
+        .map(|n| {
+            if let Some(t) = thumb_index(n) {
+                (t + 1).to_string()
+            } else if has_thumb {
+                let c = char::from(b'A' + letter.min(25));
+                letter += 1;
+                c.to_string()
+            } else {
+                let v = number.to_string();
+                number += 1;
+                v
+            }
+        })
+        .collect()
 }
 
 fn mouse_parts(this: &Shell) -> Option<(MouseCaps, MouseState)> {
@@ -537,6 +581,8 @@ impl Shell {
             return div().into_any_element();
         };
         let hover_slot = (0..mc.buttons.len()).find(|i| motion::hovered(&format!("btnrow:{i}")));
+        let names: Vec<String> = mc.buttons.iter().map(|b| b.name.clone()).collect();
+        let labels = slot_labels(&names);
 
         // マウスの図。
         let mark = |n: usize, x: f32, y: f32, hot: bool| {
@@ -559,28 +605,35 @@ impl Shell {
                 .text_color(if hot { p.on_accent } else { p.fg })
                 .border_1()
                 .border_color(p.edge)
-                .child(slot_label(n, mc.buttons.len()))
+                .child(labels.get(n).cloned().unwrap_or_default())
         };
         // 図の出し分け:
         //   5 個以下 … 上から見た図だけ (一般的なマウス)
         //   6 個以上 … 末尾 12 個を親指パネル (3 列 × 4 行) に、残りを上から見た図に。
         let n_slots = mc.buttons.len();
         let grid = n_slots > 5;
-        let thumb_n = if grid { n_slots.min(12) } else { 0 };
-        let top_n = n_slots - thumb_n;
-        let top_positions: Vec<(f32, f32)> = if grid {
-            vec![
-                (68., 92.),
-                (152., 92.),
-                (110., 62.),
-                (88., 34.),
-                (132., 34.),
-                (34., 112.),
-                (34., 150.),
-            ]
+        // 5 個以下 (一般的なマウス) は番号順の固定位置。6 個以上は、ボタンの名前で位置を決める。
+        let classic = [(70., 70.), (150., 70.), (110., 62.), (34., 150.), (34., 112.)];
+        let thumb_slots: Vec<(usize, usize)> = if grid {
+            names
+                .iter()
+                .enumerate()
+                .filter_map(|(i, n)| thumb_index(n).map(|t| (i, t)))
+                .collect()
         } else {
-            vec![(70., 70.), (150., 70.), (110., 62.), (34., 150.), (34., 112.)]
+            Vec::new()
         };
+        let top_marks: Vec<(usize, f32, f32)> = (0..n_slots)
+            .filter_map(|i| {
+                if !grid {
+                    return classic.get(i).map(|&(x, y)| (i, x, y));
+                }
+                if thumb_index(&names[i]).is_some() {
+                    return None;
+                }
+                top_pos(&names[i]).map(|(x, y)| (i, x, y))
+            })
+            .collect();
         let mut figure = div()
             .relative()
             .w(px(220.))
@@ -643,8 +696,8 @@ impl Shell {
                     .rounded(px(3.))
                     .bg(theme::alpha(p.fg, 0.3)),
             );
-        for (i, (x, y)) in top_positions.iter().enumerate().take(top_n) {
-            figure = figure.child(mark(i, *x, *y, hover_slot == Some(i)));
+        for (i, x, y) in &top_marks {
+            figure = figure.child(mark(*i, *x, *y, hover_slot == Some(*i)));
         }
         // 親指パネル (3 列 × 4 行)。左上が 1、右へ 2・3、次の行が 4…。
         let mut thumb = div().relative().w(px(220.)).h(px(230.)).child(
@@ -663,23 +716,22 @@ impl Shell {
                 .border_1()
                 .border_color(p.edge),
         );
-        for j in 0..thumb_n {
-            let slot = top_n + j;
-            let x = 70. + (j % 3) as f32 * 40.;
-            let y = 32. + (j / 3) as f32 * 50.;
-            thumb = thumb.child(mark(slot, x, y, hover_slot == Some(slot)));
+        for (slot, t) in &thumb_slots {
+            let x = 70. + (*t % 3) as f32 * 40.;
+            let y = 32. + (*t / 3) as f32 * 50.;
+            thumb = thumb.child(mark(*slot, x, y, hover_slot == Some(*slot)));
         }
         let mut figures = div()
             .flex()
             .flex_col()
             .items_center()
             .gap(px(8.));
-        if !grid || top_n > 0 {
+        if !grid || !top_marks.is_empty() {
             figures = figures
                 .child(figure)
                 .child(ui::faint("上から見た図 · 番号は右の一覧に対応"));
         }
-        if thumb_n > 0 {
+        if !thumb_slots.is_empty() {
             figures = figures
                 .child(thumb)
                 .child(ui::faint("親指側のボタン · 番号は右の一覧に対応"));
@@ -733,7 +785,7 @@ impl Shell {
                             } else {
                                 p.fg
                             })
-                            .child(slot_label(i, mc.buttons.len())),
+                            .child(labels.get(i).cloned().unwrap_or_default()),
                     )
                     .child(
                         div()

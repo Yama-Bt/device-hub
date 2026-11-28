@@ -15,8 +15,14 @@
 //! - 修飾キー付き割り当て、無効化、マウスボタン割り当て
 //! - 電池残量の正確さ、ファームウェア版が本体かドングルか
 //!
-//! この機種に RGB ライティングは無い。Hypershift 層 (層1) はアプリでは触らない。
-//! ボタンのスロット: 0..7 = 上面 (左・右・ホイール・チルト左右・左側ボタン前/後ろ)、7..19 = 親指パネル 12 個。
+//! 対応機種 (registry の model で切り替え。違いは `Model` の表にまとめてある):
+//! - Razer Naga V2 HyperSpeed (1532:00B4): 19 ボタン、DPI 上限 30000。RGB は無い機種。
+//! - Razer Basilisk Ultimate 初代 2.4G ドングル (1532:0088): 10 ボタン、DPI 上限 20000。
+//!   ライティングは対応しない: 無線接続では、単色の点灯も 14 個指定の点灯も「持ち上げたときだけ」
+//!   光り、机の上では光らなかった (実機で確認。左右の帯は一度も光らない)。消灯は
+//!   輝度 0 (0F/04) だけが、持ち上げ連動を再発させない。黒の単色 (0F/02) や効果なしは再発する。
+//!
+//! Hypershift 層 (層1) はアプリでは触らない。
 //!
 //! 90B 構造 (report ID 0 を先頭に付けた 91B): [0]=ID [1]=状態 [2]=tid [3..4]=残パケット
 //! [5]=プロトコル [6]=データ長 [7]=class [8]=cmd [9..88]=引数 [89]=XOR(3..89) [90]=予約。
@@ -33,9 +39,18 @@ const ST_OK: u8 = 0x02;
 const ST_TIMEOUT: u8 = 0x04;
 const ST_UNSUPPORTED: u8 = 0x05;
 
-/// 上面のボタン (スロット 0..7)。ID と物理位置は実機で確認済み:
-/// 0x0B = 上面の左上、0x0C = その手前 (手のひら側)、0x34 = ホイール左チルト、0x35 = 右チルト。
-const TOP_BUTTONS: [(u8, &str); 7] = [
+/// 機種ごとの違い。
+struct Model {
+    /// ボタンの (ID, 名前)。スロット番号はこの並び順。名前は画面の図の位置決めにも使う。
+    buttons: &'static [(u8, &'static str)],
+    /// DPI の上限。
+    dpi_max: u32,
+}
+
+/// Naga V2 HyperSpeed。上面 7 個 + 親指パネル 12 個。ID と物理位置は実機で確認済み:
+/// 0x0B = 上面の左上、0x0C = その手前 (手のひら側)、0x34 = ホイール左チルト、0x35 = 右チルト、
+/// 0x40..0x4B = 親指パネルの 1..12。
+static NAGA_BUTTONS: [(u8, &str); 19] = [
     (0x01, "左クリック"),
     (0x02, "右クリック"),
     (0x03, "ホイールクリック"),
@@ -43,37 +58,72 @@ const TOP_BUTTONS: [(u8, &str); 7] = [
     (0x35, "ホイール右チルト"),
     (0x0B, "左側ボタン (前)"),
     (0x0C, "左側ボタン (後ろ)"),
+    (0x40, "サイドボタン 1"),
+    (0x41, "サイドボタン 2"),
+    (0x42, "サイドボタン 3"),
+    (0x43, "サイドボタン 4"),
+    (0x44, "サイドボタン 5"),
+    (0x45, "サイドボタン 6"),
+    (0x46, "サイドボタン 7"),
+    (0x47, "サイドボタン 8"),
+    (0x48, "サイドボタン 9"),
+    (0x49, "サイドボタン 10"),
+    (0x4A, "サイドボタン 11"),
+    (0x4B, "サイドボタン 12"),
 ];
-/// 親指パネルのサイドボタン (スロット 7..19)。ID は 0x40 .. 0x4B。
-const SIDE_COUNT: usize = 12;
-const SIDE_FIRST_ID: u8 = 0x40;
-const SLOT_COUNT: usize = TOP_BUTTONS.len() + SIDE_COUNT;
 
-/// スロット番号 → ボタン ID。
-fn button_id(slot: usize) -> Option<u8> {
-    if slot < TOP_BUTTONS.len() {
-        Some(TOP_BUTTONS[slot].0)
-    } else if slot < SLOT_COUNT {
-        Some(SIDE_FIRST_ID + (slot - TOP_BUTTONS.len()) as u8)
-    } else {
-        None
+/// Basilisk Ultimate (初代) ドングル。ID と物理位置は実機で確認済み:
+/// 0x04 = サイド後ろ、0x05 = サイド前、0x0F = サイド前方 (DPI クラッチ)、
+/// 0x0B = ホイール手前の前側、0x0C = ホイール手前の後ろ側、0x34/0x35 = ホイールチルト左右。
+/// 裏面のボタン (0x0E、ペアリング用) は、誤操作を避けるため画面に出さない。
+/// ホイールの上下 (0x09/0x0A) はボタンではないので出さない。
+static BASILISK_BUTTONS: [(u8, &str); 10] = [
+    (0x01, "左クリック"),
+    (0x02, "右クリック"),
+    (0x03, "ホイールクリック"),
+    (0x34, "ホイール左チルト"),
+    (0x35, "ホイール右チルト"),
+    (0x0B, "ホイール手前 前側"),
+    (0x0C, "ホイール手前 後ろ側"),
+    (0x05, "サイドボタン 前"),
+    (0x04, "サイドボタン 後ろ"),
+    (0x0F, "DPI クラッチ (サイド前方)"),
+];
+
+static NAGA: Model = Model {
+    buttons: &NAGA_BUTTONS,
+    dpi_max: 30000,
+};
+static BASILISK: Model = Model {
+    buttons: &BASILISK_BUTTONS,
+    dpi_max: 20000,
+};
+
+/// registry の model 文字列 → 機種の表。
+fn model_for(model: &str) -> &'static Model {
+    match model {
+        "basilisk-ultimate" => &BASILISK,
+        _ => &NAGA,
     }
 }
+
 const MAX_STAGES: usize = 5;
 const DPI_MIN: u32 = 100;
-const DPI_MAX: u32 = 30000;
 
 pub struct RazerDriver {
     dev: Mutex<hidapi::HidDevice>,
     info: Mutex<DeviceInfo>,
     caps: Capabilities,
+    model: &'static Model,
 }
 
 pub fn open(dev: hidapi::HidDevice, info: DeviceInfo) -> HubResult<RazerDriver> {
+    let model = model_for(&info.model);
     Ok(RazerDriver {
         dev: Mutex::new(dev),
         info: Mutex::new(info),
-        caps: build_caps(),
+        caps: build_caps(model),
+        model,
     })
 }
 
@@ -182,6 +232,10 @@ impl RazerDriver {
             let mut buf = [0u8; 91];
             dev.get_feature_report(&mut buf)
                 .map_err(|_| HubError::Disconnected)?;
+            // 周期的に流れてくる状態報告 (04/86) を、別の命令の応答と取り違えない。
+            if buf[7] == 0x04 && buf[8] == 0x86 && !(class == 0x04 && id == 0x86) {
+                continue;
+            }
             last = buf[1];
             match last {
                 ST_OK => return Ok(buf),
@@ -235,8 +289,8 @@ impl RazerDriver {
 
     /// 現在の DPI を即時に変える (実機検証済みの命令)。
     fn set_dpi(&self, x: u32, y: u32) -> HubResult<()> {
-        let x = x.clamp(DPI_MIN, DPI_MAX) as u16;
-        let y = y.clamp(DPI_MIN, DPI_MAX) as u16;
+        let x = x.clamp(DPI_MIN, self.model.dpi_max) as u16;
+        let y = y.clamp(DPI_MIN, self.model.dpi_max) as u16;
         let a = [
             1,
             (x >> 8) as u8,
@@ -257,8 +311,8 @@ impl RazerDriver {
         let active = active.min(n - 1);
         let mut a = vec![1u8, (active + 1) as u8, n as u8];
         for (i, s) in stages[..n].iter().enumerate() {
-            let x = s.x.clamp(DPI_MIN, DPI_MAX) as u16;
-            let y = s.y.unwrap_or(s.x).clamp(DPI_MIN, DPI_MAX) as u16;
+            let x = s.x.clamp(DPI_MIN, self.model.dpi_max) as u16;
+            let y = s.y.unwrap_or(s.x).clamp(DPI_MIN, self.model.dpi_max) as u16;
             a.extend_from_slice(&[
                 (i + 1) as u8,
                 (x >> 8) as u8,
@@ -280,15 +334,23 @@ impl RazerDriver {
         self.set_dpi(cur.x, cur.y.unwrap_or(cur.x))
     }
 
+    fn button_id(&self, slot: usize) -> Option<u8> {
+        self.model.buttons.get(slot).map(|b| b.0)
+    }
+
     fn read_button(&self, i: usize) -> HubResult<ButtonAction> {
-        let id = button_id(i).ok_or_else(|| HubError::Invalid("ボタン番号".into()))?;
+        let id = self
+            .button_id(i)
+            .ok_or_else(|| HubError::Invalid("ボタン番号".into()))?;
         let args = [1, id, 0, 0, 0, 0, 0, 0, 0, 0];
         let r = self.req(0x02, 0x8C, 0x0A, &args)?;
         Ok(decode(&r[9..19]))
     }
 
     fn write_button(&self, i: usize, action: &ButtonAction) -> HubResult<()> {
-        let id = button_id(i).ok_or_else(|| HubError::Invalid("ボタン番号".into()))?;
+        let id = self
+            .button_id(i)
+            .ok_or_else(|| HubError::Invalid("ボタン番号".into()))?;
         let rec = encode(id, action)?;
         self.req(0x02, 0x0C, 0x0A, &rec).map(|_| ())
     }
@@ -296,7 +358,7 @@ impl RazerDriver {
 
 // ==================================================================== caps
 
-fn build_caps() -> Capabilities {
+fn build_caps(model: &Model) -> Capabilities {
     use section::*;
     Capabilities {
         settings: vec![SettingSpec::choice(
@@ -314,21 +376,19 @@ fn build_caps() -> Capabilities {
         profiles: None,
         mouse: Some(MouseCaps {
             dpi_min: DPI_MIN,
-            dpi_max: DPI_MAX,
+            dpi_max: model.dpi_max,
             dpi_step: 50,
             min_stages: 1,
             max_stages: MAX_STAGES,
             xy_split: false,
             stage_colors: false,
             stage_toggle: false,
-            buttons: TOP_BUTTONS
+            buttons: model
+                .buttons
                 .iter()
                 .map(|(_, n)| ButtonSlot {
                     name: (*n).to_string(),
                 })
-                .chain((1..=SIDE_COUNT).map(|n| ButtonSlot {
-                    name: format!("サイドボタン {n}"),
-                }))
                 .collect(),
             button_kinds: vec![
                 ButtonActionKind::Key,
@@ -381,8 +441,8 @@ impl DeviceDriver for RazerDriver {
             settings.insert("polling".to_string(), SettingValue::Choice(hz));
         }
         let (stages, active) = self.read_stages()?;
-        let mut buttons = Vec::with_capacity(SLOT_COUNT);
-        for i in 0..SLOT_COUNT {
+        let mut buttons = Vec::with_capacity(self.model.buttons.len());
+        for i in 0..self.model.buttons.len() {
             buttons.push(self.read_button(i)?);
         }
         Ok(DeviceState {
@@ -421,7 +481,7 @@ impl DeviceDriver for RazerDriver {
                 self.write_stages(&stages, *a)
             }
             Change::Button { slot, action } => {
-                if *slot >= SLOT_COUNT {
+                if *slot >= self.model.buttons.len() {
                     return Err(HubError::Invalid("ボタン番号".into()));
                 }
                 self.write_button(*slot, action)
@@ -431,12 +491,17 @@ impl DeviceDriver for RazerDriver {
     }
 
     fn battery(&self) -> HubResult<Battery> {
-        // 07/80: 引数 [0, 0..255]。充電状態の命令 (07/84) はこの機種では非対応。
+        // 07/80: 引数 [0, 0..255]。充電状態 (07/84: 引数 [0, 0/1]) は Naga では非対応、
+        // Basilisk Ultimate では読める。読めない場合は充電していない扱い。
         let r = self.req(0x07, 0x80, 0x02, &[])?;
         let percent = ((r[10] as u32 * 100 + 127) / 255).min(100) as u8;
+        let charging = self
+            .req(0x07, 0x84, 0x02, &[])
+            .map(|c| c[10] == 1)
+            .unwrap_or(false);
         Ok(Battery {
             percent: Some(percent),
-            charging: false,
+            charging,
         })
     }
 }

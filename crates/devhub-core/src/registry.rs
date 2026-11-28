@@ -285,6 +285,25 @@ pub const KNOWN: &[KnownDevice] = &[
         driver: DriverKind::Razer,
         verified: true,
     },
+    // Razer Basilisk Ultimate (初代) 2.4G ドングル — 実機列挙 1532:0088 ("Razer Basilisk Ultimate Dongle")。
+    // Naga と同じ interface 0 (usage 0001/0002) の 90B feature report、tid=0x1F (どの識別番号にも応答)。
+    // 実機で確認: 電池・充電状態の読み取り、DPI・ポーリング・ボタン割り当ての読み書き (アプリの画面から)、
+    // ボタン ID と物理位置、図の配置。
+    // ライティングは対応しない (無線では「持ち上げたときだけ」光るため。ADD_DEVICE.md を参照)。
+    // 有線接続は別の PID (0x0086 と報告されている) — 未確認。
+    KnownDevice {
+        vid: 0x1532,
+        pid: 0x0088,
+        usage_page: Some(0x0001),
+        usage: Some(0x0002),
+        kind: DeviceKind::Mouse,
+        vendor: "Razer",
+        model: "basilisk-ultimate",
+        name: "Razer Basilisk Ultimate",
+        transport: Transport::Wireless24G,
+        driver: DriverKind::Razer,
+        verified: true,
+    },
 ];
 
 /// 列挙結果 (VID/PID/usage) に合う既知デバイス。`0xFFFF` のプレースホルダは一致しない。
